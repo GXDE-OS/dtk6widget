@@ -1,7 +1,7 @@
 # Maintainer: justforlxz <justforlxz@gmail.com>
 pkgname=gxde-dtk6widget
 pkgver=6.0.48
-pkgrel=4
+pkgrel=5
 pkgdesc='DTK6 widgets library for graphical user interface development'
 arch=('x86_64' 'aarch64')
 url="https://github.com/GXDE-OS/dtk6widget"
