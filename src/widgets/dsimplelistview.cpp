@@ -9,7 +9,6 @@
 #include <QDebug>
 #include <QEvent>
 #include <QMenu>
-#include <QStyleFactory>
 #include <QWheelEvent>
 #include <QtMath>
 #include <QPointer>
@@ -1036,7 +1035,6 @@ void DSimpleListView::mousePressEvent(QMouseEvent *mouseEvent)
         } else if (mouseEvent->button() == Qt::RightButton) {
             if (columnVisibles.count() == d->columnTitles.count()) {
                 QMenu *menu = new QMenu();
-                menu->setStyle(QStyleFactory::create("dlight"));
 
                 for (int i = 0; i < columnVisibles.count(); i++) {
                     if (i != d->alwaysVisibleColumn) {

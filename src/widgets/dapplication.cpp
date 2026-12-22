@@ -15,6 +15,7 @@
 #include <QPixmapCache>
 #include <QProcess>
 #include <QMenu>
+#include <QStyle>
 #include <QStyleFactory>
 #include <QSystemSemaphore>
 #include <QtConcurrent/QtConcurrent>
@@ -46,6 +47,7 @@
 #ifdef Q_OS_LINUX
 #include "private/startupnotifications/startupnotificationmonitor.h"
 #include "private/dxsettings.h"
+#include "private/dmenueffect.h"
 
 #include <DDBusSender>
 #if QT_VERSION < QT_VERSION_CHECK(6,0,0)
@@ -1534,6 +1536,73 @@ static inline bool basePrintPropertiesDialog(const QWidget *w)
 
 bool DApplication::notify(QObject *obj, QEvent *event)
 {
+#ifdef Q_OS_LINUX
+    const bool onWayland = DGuiApplicationHelper::testAttribute(
+        DGuiApplicationHelper::IsWaylandPlatform);
+#endif
+
+    // Menus must be handled on QEvent::Polish, before the menu is measured.
+    // Use a fixed light/translucent style so that menus are independent of the
+    // application window theme (chameleon follows the window theme).
+    if (event->type() == QEvent::Polish || event->type() == QEvent::PolishRequest) {
+        static QStyle *light_style = nullptr;
+
+        if (QMenu *menu = qobject_cast<QMenu *>(obj)) {
+            if (!menu->testAttribute(Qt::WA_SetStyle)) {
+#ifdef Q_OS_LINUX
+                if (onWayland) {
+                    DMenuEffect::install(menu);
+                } else
+#endif
+                {
+                    if (!light_style) {
+                        light_style = QStyleFactory::create("dlight2");
+                        if (!light_style) {
+                            light_style = QStyleFactory::create("dlight");
+                        }
+                    }
+
+                    if (light_style) {
+                        menu->setStyle(light_style);
+                    }
+                }
+            }
+        }
+#ifdef Q_OS_LINUX
+        else if (event->type() == QEvent::PolishRequest) {
+            if (QWidget *widget = qobject_cast<QWidget *>(obj)) {
+                if (!widget->testAttribute(Qt::WA_SetStyle)
+                        && (widget->inherits("QPrintDialog")
+                            || widget->inherits("QPrintPropertiesDialog")
+                            || widget->inherits("QPageSetupDialog")
+                            || widget->inherits("QPrintPreviewDialog")
+                            || (widget->inherits("QComboBoxPrivateContainer")
+                                && basePrintPropertiesDialog(widget)))) {
+                    if (!light_style) {
+                        light_style = QStyleFactory::create("dlight2");
+                        if (!light_style) {
+                            light_style = QStyleFactory::create("dlight");
+                        }
+                    }
+
+                    if (light_style) {
+                        widget->setStyle(light_style);
+
+                        if (widget->style() != light_style) {
+                            widget->style()->deleteLater();
+                            QWidgetPrivate::get(widget)->setStyle_helper(light_style, false);
+                        }
+
+                        for (QWidget *w : widget->findChildren<QWidget *>()) {
+                            w->setStyle(light_style);
+                        }
+                    }
+                }
+            }
+        }
+#endif
+    }
+
     if (event->type() == QEvent::FocusIn) {
         QFocusEvent *fe = static_cast<QFocusEvent*>(event);
         QWidget *widget = qobject_cast<QWidget*>(obj);
