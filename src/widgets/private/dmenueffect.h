@@ -39,6 +39,8 @@ public:
     explicit DMenuProxyStyle(QStyle* baseStyle);
     void drawPrimitive(PrimitiveElement element, const QStyleOption* option,
         QPainter* painter, const QWidget* widget = nullptr) const override;
+    void drawControl(ControlElement element, const QStyleOption* option,
+        QPainter* painter, const QWidget* widget = nullptr) const override;
 
 private:
     void drawMenuDecoration(const QStyleOption* option, QPainter* painter,

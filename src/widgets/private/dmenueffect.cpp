@@ -29,7 +29,6 @@
 #include <QApplication>
 #include <QTimer>
 #include <QPointer>
-#include <QImage>
 #include <QDebug>
 
 #include <DGuiApplicationHelper>
@@ -38,11 +37,6 @@
 #include "dkwinblur.h"
 #include "dmenuwayland.h"
 
-QT_BEGIN_NAMESPACE
-void qt_blurImage(QPainter* p, QImage& blurImage, qreal radius, bool quality,
-    bool alphaOnly, int transposed = 0);
-QT_END_NAMESPACE
-
 DWIDGET_BEGIN_NAMESPACE
 
 DGUI_USE_NAMESPACE
@@ -50,9 +44,6 @@ DGUI_USE_NAMESPACE
 namespace {
 
 const int kRadius = 8;
-const int kShadowMargin = 18;
-const int kShadowBlur = 7;
-const int kShadowOffsetY = 3;
 
 bool menuDebug() {
     static const bool on = qEnvironmentVariableIsSet("DTK_MENU_DEBUG");
@@ -71,6 +62,12 @@ qreal menuAlpha() {
 
 bool menuBlurActive() {
     return menuBlurEnabled() && DKWinBlurManager::instance()->isValid();
+}
+
+QPainterPath menuPanelPath(const QWidget* widget) {
+    QPainterPath path;
+    path.addRoundedRect(widget->rect().adjusted(1, 1, -1, -1), kRadius, kRadius);
+    return path;
 }
 
 bool isWaylandPlatform() {
@@ -150,6 +147,25 @@ void DMenuProxyStyle::drawPrimitive(PrimitiveElement element,
     QProxyStyle::drawPrimitive(element, option, painter, widget);
 }
 
+void DMenuProxyStyle::drawControl(ControlElement element,
+        const QStyleOption* option, QPainter* painter,
+        const QWidget* widget) const {
+    // QMenu::paintEvent 在绘制 PE_PanelMenu 后会用 setClipRegion(ReplaceClip)
+    // 重置裁剪区，因此菜单项（含悬浮高亮条）需要再次裁剪到圆角面板内，
+    // 避免高亮条超出圆角菜单边界。
+    if (widget && (element == CE_MenuItem || element == CE_MenuScroller
+            || element == CE_MenuVMargin || element == CE_MenuHMargin
+            || element == CE_MenuEmptyArea)) {
+        painter->save();
+        painter->setClipPath(menuPanelPath(widget), Qt::IntersectClip);
+        QProxyStyle::drawControl(element, option, painter, widget);
+        painter->restore();
+        return;
+    }
+
+    QProxyStyle::drawControl(element, option, painter, widget);
+}
+
 // Non treeland: draw the style manually
 void DMenuProxyStyle::drawMenuDecoration(const QStyleOption* option,
         QPainter* painter, const QWidget* widget) const {
@@ -159,12 +175,7 @@ void DMenuProxyStyle::drawMenuDecoration(const QStyleOption* option,
         return;
     }
 
-    const QMargins sm = widget->contentsMargins();
-    const QRect content(sm.left(), sm.top(),
-        widget->width() - sm.left() - sm.right(),
-        widget->height() - sm.top() - sm.bottom());
-    QPainterPath bgPath;
-    bgPath.addRoundedRect(content, kRadius, kRadius);
+    const QPainterPath bgPath = menuPanelPath(widget);
 
     painter->setRenderHint(QPainter::Antialiasing);
     painter->save();
@@ -172,34 +183,12 @@ void DMenuProxyStyle::drawMenuDecoration(const QStyleOption* option,
     painter->fillRect(widget->rect(), Qt::transparent);
     painter->restore();
 
-    // Only draw shadow if margin is kept
-    if (!sm.isNull()) {
-        QImage shadow(widget->size(), QImage::Format_ARGB32_Premultiplied);
-        shadow.fill(Qt::transparent);
-        {
-            QPainter sp(&shadow);
-            sp.setRenderHint(QPainter::Antialiasing);
-            sp.fillPath(bgPath.translated(0, kShadowOffsetY), QColor(0, 0, 0));
-        }
-
-        painter->save();
-        QPainterPath outside;
-        outside.addRect(widget->rect());
-        outside = outside.subtracted(bgPath);
-        painter->setClipPath(outside);
-        painter->setOpacity(0.18);
-        qt_blurImage(painter, shadow, kShadowBlur * 2.0, true, true);
-        painter->restore();
-    }
-
     const bool blurOn = menuBlurActive();
     QColor bgColor = widget->palette().color(QPalette::Window);
     if (blurOn)
         bgColor.setAlphaF(menuAlpha());
     painter->fillPath(bgPath, bgColor);
     painter->strokePath(bgPath, QPen(QColor(0, 0, 0, 20), 1));
-
-    painter->setClipPath(bgPath);
 }
 
 void DMenuEffect::install(QMenu* menu) {
@@ -223,8 +212,9 @@ void DMenuEffect::install(QMenu* menu) {
         }
     }
 
-    menu->setContentsMargins(kShadowMargin, kShadowMargin, kShadowMargin,
-        kShadowMargin);
+    // 不预留透明阴影边距：Wayland 下合成器只模糊菜单本体区域，
+    // 预留边距会露出未模糊的一圈透明边框。
+    menu->setContentsMargins(0, 0, 0, 0);
 
     QStyle* base = menuBaseStyle();
     if (!base) {
